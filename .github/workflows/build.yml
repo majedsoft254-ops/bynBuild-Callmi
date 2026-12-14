@@ -1,0 +1,68 @@
+name: Build MAJED SOFT APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.35.7'
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Generate Android platform
+        run: |
+          flutter create --platforms=android --org com.majedsoft .
+          rm -rf test
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("android/app/src/main/AndroidManifest.xml")
+          s=p.read_text()
+          marker='<application'
+          permissions = (
+              '<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    '
+              '<uses-permission android:name="android.permission.READ_PHONE_STATE"/>\n    '
+          )
+          if 'android.permission.RECORD_AUDIO' not in s:
+              s=s.replace(marker, permissions+marker, 1)
+          s=s.replace('android:label="majed_soft_call_recorder"', 'android:label="MAJED SOFT"')
+          p.write_text(s)
+
+          # Android 6 (API 23) minimum through Android 16 (API 36).
+          gradle = Path("android/app/build.gradle.kts")
+          if gradle.exists():
+              g=gradle.read_text()
+              g=g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+              g=g.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 36')
+              g=g.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
+              gradle.write_text(g)
+          else:
+              gradle = Path("android/app/build.gradle")
+              if gradle.exists():
+                  g=gradle.read_text()
+                  g=g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk 36')
+                  g=g.replace('targetSdk flutter.targetSdkVersion', 'targetSdk 36')
+                  g=g.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 23')
+                  gradle.write_text(g)
+          PY
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Generate app icon and splash screen
+        run: |
+          dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
+      - name: Analyze
+        run: flutter analyze
+      - name: Build APK
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAJED-SOFT-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
